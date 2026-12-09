@@ -1,0 +1,53 @@
+name: Build local-import package
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/nocturne-local-package.yml']
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download verified original archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v2.0.0 --repo "$GITHUB_REPOSITORY" --pattern NocturneCraft-Full-Clean.zip
+          echo '937657eee743cda1fc0b509c3e20a1ac92511e58eda44079b5bc30b9e2983bd5  NocturneCraft-Full-Clean.zip' | sha256sum -c -
+      - name: Build local import test package
+        run: |
+          python3 - <<'PY'
+          import zipfile, hashlib, json, struct
+          name='nocturneee-NocturneCraft-2.0.0.zip'
+          hashes={'NocturneCraft.dll':'5c9d5ad470a8e55bbef312a09b7892507c6ffe4b33fb1e93c21d174d0697df1a','Paranoia.dll':'b692097c987ea0056616f091251286ae910af27f6c436691f6e1a15b1d9db57b'}
+          with zipfile.ZipFile('NocturneCraft-Full-Clean.zip') as src:
+              entries={n.replace(chr(92),'/'):n for n in src.namelist()}
+              def read(n): return src.read(entries[n])
+              manifest=json.loads(read('manifest.json').decode('utf-8-sig'))
+              manifest['website_url']='https://github.com/mk0870525/NocturneCraft'
+              icon=read('icon.png')
+              assert icon[:8]==bytes.fromhex('89504e470d0a1a0a') and struct.unpack('>II',icon[16:24])==(256,256)
+              docs=read('Tools/Thunderstore/README.md').decode('utf-8-sig').replace('{{PACKAGE_NAME}}','NocturneCraft').replace('{{VERSION}}','2.0.0')
+              docs=docs.replace('Select your V Rising profile and install **NocturneCraft (the existing package)**.','Select a fresh V Rising profile. Install the declared dependencies through the manager and use Settings > Import local mod to select this ZIP.')
+              docs=docs.replace('Allow the manager to install the declared dependencies.','Confirm that all three required dependencies are installed.')
+              docs='> Local-import test build. Native gameplay and first-run server startup are not certified. Do not install alongside another NocturneCraft copy.\n\n'+docs
+              changelog=read('Tools/Thunderstore/CHANGELOG.md').decode('utf-8-sig').replace('{{VERSION}}','2.0.0')
+              with zipfile.ZipFile(name,'w',zipfile.ZIP_DEFLATED) as out:
+                  out.writestr('manifest.json',json.dumps(manifest,indent=2))
+                  out.writestr('icon.png',icon)
+                  out.writestr('README.md',docs)
+                  out.writestr('CHANGELOG.md',changelog)
+                  for dll,digest in hashes.items():
+                      b=read(dll)
+                      assert hashlib.sha256(b).hexdigest()==digest
+                      out.writestr('BepInEx/plugins/NocturnePrivateHost/'+dll,b)
+          with zipfile.ZipFile(name) as check:
+              assert check.testzip() is None
+              assert len(check.namelist())==6
+          PY
+      - name: Publish additional test asset without replacing existing files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v2.0.0 nocturneee-NocturneCraft-2.0.0.zip --repo "$GITHUB_REPOSITORY"
