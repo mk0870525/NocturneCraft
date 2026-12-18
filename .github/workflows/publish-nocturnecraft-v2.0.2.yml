@@ -45,6 +45,7 @@ jobs:
           SHA-256: $DIGEST
           EOF
           gh release create v2.0.2 "$ASSET" --draft --target 9e662fbd7c92c4d21dc80676bb430cf350c700f3 --title "NocturneCraft v2.0.2 - Full Windows Installer" --notes-file notes.md
-          id=$(gh release view v2.0.2 --json databaseId --jq .databaseId)
+          id=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v2.0.2" and .draft==true) | .id')
+          [[ "$id" =~ ^[0-9]+$ ]]
           gh api "repos/$GH_REPO/releases/$id" | jq -e --arg name "$ASSET" --arg digest "sha256:$DIGEST" '.draft and .tag_name=="v2.0.2" and (.assets | length)==1 and .assets[0].name==$name and .assets[0].size==171878400 and .assets[0].digest==$digest and .assets[0].state=="uploaded"'
           gh release edit v2.0.2 --draft=false --latest
