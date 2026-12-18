@@ -1,0 +1,50 @@
+name: Publish NocturneCraft v2.0.2
+on:
+  push:
+    branches: ['publish/v2.0.2-787e0774']
+    paths: ['release-v2.0.2.parts']
+permissions:
+  contents: write
+concurrency: publish-nocturnecraft-v2-0-2
+jobs:
+  publish:
+    if: github.repository == 'mk0870525/NocturneCraft' && github.ref == 'refs/heads/publish/v2.0.2-787e0774'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: mk0870525/NocturneCraft
+      ASSET: NocturneCraft-Full-hhh-Setup-2026.12.18.exe
+      DIGEST: 787e0774668614653383f70c2e38bd4396c83359515e89ce821a358aa0f97365
+    steps:
+      - name: Reassemble and verify the exact tested Windows installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/contents/release-v2.0.2.parts?ref=$GITHUB_SHA" --jq .content | base64 -d > parts
+          : > installer.zip
+          while read -r blob; do
+            [[ "$blob" =~ ^[a-f0-9]{40}$ ]]
+            gh api "repos/$GH_REPO/git/blobs/$blob" --jq .content </dev/null | base64 -d >> installer.zip
+          done < parts
+          echo '2220303192ee3549f2955586c530d999895f356f95fd65b063f5fff2c6d4bc07  installer.zip' | sha256sum -c -
+          unzip -p installer.zip "$ASSET" > "$ASSET"
+          echo "$DIGEST  $ASSET" | sha256sum -c -
+      - name: Create a new release and verify the GitHub asset before publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v2.0.2 >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
+          cat > notes.md <<EOF
+          Windows installer for V Rising 1.1.13.0-r99712-b17 and its bundled server.
+
+          Run the attached EXE as a standard Windows user. Setup creates a new Thunderstore profile with separate client and server Interop files. Existing profiles are preserved. Start Steam and use the new Play NocturneCraft shortcut.
+
+          The installer checks engine and metadata compatibility and verifies the packaged files. If an executable hash differs, verify the game files in Steam before playing.
+
+          SHA-256: $DIGEST
+          EOF
+          gh release create v2.0.2 "$ASSET" --draft --target 9e662fbd7c92c4d21dc80676bb430cf350c700f3 --title "NocturneCraft v2.0.2 - Full Windows Installer" --notes-file notes.md
+          id=$(gh release view v2.0.2 --json databaseId --jq .databaseId)
+          gh api "repos/$GH_REPO/releases/$id" | jq -e --arg name "$ASSET" --arg digest "sha256:$DIGEST" '.draft and .tag_name=="v2.0.2" and (.assets | length)==1 and .assets[0].name==$name and .assets[0].size==171878400 and .assets[0].digest==$digest and .assets[0].state=="uploaded"'
+          gh release edit v2.0.2 --draft=false --latest
