@@ -2,7 +2,7 @@ name: Publish NocturneCraft v2.0.2
 on:
   push:
     branches: ['publish/v2.0.2-787e0774']
-    paths: ['release-v2.0.2.parts']
+    paths: ['.github/workflows/publish-nocturnecraft-v2.0.2.yml']
 permissions:
   contents: write
 concurrency: publish-nocturnecraft-v2-0-2
@@ -30,22 +30,11 @@ jobs:
           echo '2220303192ee3549f2955586c530d999895f356f95fd65b063f5fff2c6d4bc07  installer.zip' | sha256sum -c -
           unzip -p installer.zip "$ASSET" > "$ASSET"
           echo "$DIGEST  $ASSET" | sha256sum -c -
-      - name: Create a new release and verify the GitHub asset before publishing
+      - name: Attach the verified installer to the existing v2.0.2 release
         shell: bash
         run: |
           set -euo pipefail
-          if gh release view v2.0.2 >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
-          cat > notes.md <<EOF
-          Windows installer for V Rising 1.1.13.0-r99712-b17 and its bundled server.
-
-          Run the attached EXE as a standard Windows user. Setup creates a new Thunderstore profile with separate client and server Interop files. Existing profiles are preserved. Start Steam and use the new Play NocturneCraft shortcut.
-
-          The installer checks engine and metadata compatibility and verifies the packaged files. If an executable hash differs, verify the game files in Steam before playing.
-
-          SHA-256: $DIGEST
-          EOF
-          gh release create v2.0.2 "$ASSET" --draft --target 9e662fbd7c92c4d21dc80676bb430cf350c700f3 --title "NocturneCraft v2.0.2 - Full Windows Installer" --notes-file notes.md
-          id=$(gh api "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v2.0.2" and .draft==true) | .id')
-          [[ "$id" =~ ^[0-9]+$ ]]
-          gh api "repos/$GH_REPO/releases/$id" | jq -e --arg name "$ASSET" --arg digest "sha256:$DIGEST" '.draft and .tag_name=="v2.0.2" and (.assets | length)==1 and .assets[0].name==$name and .assets[0].size==171878400 and .assets[0].digest==$digest and .assets[0].state=="uploaded"'
-          gh release edit v2.0.2 --draft=false --latest
+          endpoint="repos/$GH_REPO/releases/tags/v2.0.2"
+          gh api "$endpoint" | jq -e '.id==488528116 and .tag_name=="v2.0.2" and .draft==false and .author.login=="mk0870525" and (.assets|length)==0'
+          gh release upload v2.0.2 "$ASSET"
+          gh api "$endpoint" | jq -e --arg name "$ASSET" --arg digest "sha256:$DIGEST" '.id==488528116 and any(.assets[]; .name==$name and .size==171878400 and .digest==$digest and .state=="uploaded")'
